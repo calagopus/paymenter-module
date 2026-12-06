@@ -2,6 +2,7 @@
 
 namespace Paymenter\Extensions\Servers\Calagopus;
 
+use App\Attributes\ExtensionMeta;
 use App\Classes\Extension\Server;
 use App\Events\Service\Updated as ServiceUpdated;
 use App\Helpers\ExtensionHelper;
@@ -21,6 +22,15 @@ use Paymenter\Extensions\Servers\Calagopus\Support\CalagopusAPI;
 use Paymenter\Extensions\Servers\Calagopus\Support\CalagopusAPIException;
 use Paymenter\Extensions\Servers\Calagopus\Support\OAuthSync;
 use Paymenter\Extensions\Servers\Calagopus\Support\ServerSummary;
+
+#[ExtensionMeta(
+name: 'Calagopus',
+description: 'Manage your customers servers with Paymenter.',
+version: '1.2.11',
+author: 'Calagopus',
+url: 'https://calagopus.com',
+icon: 'https://raw.githubusercontent.com/calagopus/branding/refs/heads/main/img/logos/icon.svg'
+)]
 
 class Calagopus extends Server
 {
