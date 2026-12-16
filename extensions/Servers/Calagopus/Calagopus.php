@@ -343,7 +343,7 @@ class Calagopus extends Server
                 'name' => 'custom_feature_limits',
                 'label' => 'Custom Feature Limits',
                 'type' => 'text',
-                'description' => 'Extension-added limits. Format: key:value,key:value (e.g. plugins:5,worlds:3)',
+                'description' => 'Extension-added limits. Format: key:value,key:value (e.g. plugins:5,worlds:3). Individual limits can also be overridden via Paymenter config options using env_variable "feature_limit_<key>" (e.g. feature_limit_plugins).',
                 'required' => false,
             ],
             [
@@ -423,18 +423,63 @@ class Calagopus extends Server
                 $key = trim($key);
                 $value = trim($value);
                 if ($key !== '') {
-                    if (is_numeric($value)) {
-                        $limits[$key] = (int) $value;
-                    } elseif (strtolower($value) === 'true' || strtolower($value) === 'false') {
-                        $limits[$key] = filter_var($value, FILTER_VALIDATE_BOOLEAN);
-                    } else {
-                        $limits[$key] = $value;
-                    }
+                    $limits[$key] = $this->coerceFeatureLimitValue($value);
                 }
             }
         }
 
         return $limits;
+    }
+
+    private function coerceFeatureLimitValue(mixed $value): int|bool|string
+    {
+        if (is_bool($value)) {
+            return $value;
+        }
+
+        $str = trim((string) $value);
+        if (is_numeric($str)) {
+            return (int) $str;
+        }
+
+        $lower = strtolower($str);
+        if ($lower === 'true' || $lower === 'false') {
+            return filter_var($str, FILTER_VALIDATE_BOOLEAN);
+        }
+
+        return $str;
+    }
+
+    /**
+     * Build the Calagopus feature_limits payload from product defaults, custom_feature_limits,
+     * and any Paymenter config options prefixed with "feature_limit_<key>".
+     */
+    private function buildFeatureLimits(array $settings): array
+    {
+        $featureLimits = [
+            'allocations' => (int) ($settings['allocations_limit'] ?? 1),
+            'databases' => (int) ($settings['database_limit'] ?? 0),
+            'backups' => (int) ($settings['backup_limit'] ?? 0),
+            'schedules' => (int) ($settings['schedule_limit'] ?? 0),
+        ];
+
+        $customLimits = $this->parseCustomFeatureLimits((string) ($settings['custom_feature_limits'] ?? ''));
+        $featureLimits = array_merge($featureLimits, $customLimits);
+
+        foreach ($settings as $key => $value) {
+            if (!is_string($key) || stripos($key, 'feature_limit_') !== 0) {
+                continue;
+            }
+
+            $limitKey = strtolower(trim(substr($key, strlen('feature_limit_'))));
+            if ($limitKey === '' || $value === null || (is_string($value) && trim($value) === '')) {
+                continue;
+            }
+
+            $featureLimits[$limitKey] = $this->coerceFeatureLimitValue($value);
+        }
+
+        return $featureLimits;
     }
 
     private function parsePinnedCpus(string $raw): array
@@ -541,6 +586,7 @@ class Calagopus extends Server
             array_keys($properties),
             fn ($key) => is_string($key)
                 && preg_match('/^[A-Z][A-Z0-9_]*$/', $key)
+                && stripos($key, 'feature_limit_') !== 0
                 && !in_array(strtoupper($key), $eggKeys, true)
                 && !in_array(strtoupper($key), $reserved, true),
         );
@@ -743,15 +789,7 @@ class Calagopus extends Server
                 : (array_values($egg['startup_commands'])[0] ?? '')));
 
         $serverName = $this->buildServerName($settings, $service);
-
-        $featureLimits = [
-            'allocations' => (int) ($settings['allocations_limit'] ?? 1),
-            'databases' => (int) ($settings['database_limit'] ?? 0),
-            'backups' => (int) ($settings['backup_limit'] ?? 0),
-            'schedules' => (int) ($settings['schedule_limit'] ?? 0),
-        ];
-        $customLimits = $this->parseCustomFeatureLimits($settings['custom_feature_limits'] ?? '');
-        $featureLimits = array_merge($featureLimits, $customLimits);
+        $featureLimits = $this->buildFeatureLimits($settings);
 
         $variables = $this->buildEggVariablesPayload($eggVariables, $settings);
         $this->warnUnmatchedProperties($eggVariables, (array) $properties, $service);
@@ -853,14 +891,7 @@ class Calagopus extends Server
         $server = $this->findServer($service->id);
         $settings = array_merge($settings, $properties);
 
-        $featureLimits = [
-            'allocations' => (int) ($settings['allocations_limit'] ?? 1),
-            'databases' => (int) ($settings['database_limit'] ?? 0),
-            'backups' => (int) ($settings['backup_limit'] ?? 0),
-            'schedules' => (int) ($settings['schedule_limit'] ?? 0),
-        ];
-        $customLimits = $this->parseCustomFeatureLimits($settings['custom_feature_limits'] ?? '');
-        $featureLimits = array_merge($featureLimits, $customLimits);
+        $featureLimits = $this->buildFeatureLimits($settings);
 
         $ioWeight = isset($settings['io_weight']) && $settings['io_weight'] !== '' ? (int) $settings['io_weight'] : null;
 
